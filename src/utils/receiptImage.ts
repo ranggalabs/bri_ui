@@ -43,8 +43,30 @@ function wrapText(
 }
 
 /**
- * Generates an ultra-crisp, full-screen portrait (1080px wide, min 1920px tall)
- * official-style BRImo Receipt PNG that mirrors ReceiptModal 1:1 with zero top/bottom cropping.
+ * Computes full-screen smartphone portrait height for a 1080px-wide receipt canvas.
+ * Matches the current phone's exact aspect ratio when opened on mobile (eliminating
+ * top/bottom black letterboxing bars in Android/iOS Gallery), and defaults to 1080x2340
+ * (9:19.5 modern full-screen smartphone ratio) on desktop browsers.
+ */
+function getFullScreenTargetHeight(canvasWidth: number): number {
+  const defaultRatio = 2340 / 1080; // 2.1667 (9:19.5 modern smartphone full-screen)
+  if (typeof window === 'undefined' || !window.screen) {
+    return Math.round(canvasWidth * defaultRatio);
+  }
+  const sw = window.screen.width;
+  const sh = window.screen.height;
+  // Use device portrait ratio when running on a mobile/portrait device
+  if (sh > sw && sw > 0) {
+    const deviceRatio = sh / sw;
+    const clamped = Math.min(2.28, Math.max(1.95, deviceRatio));
+    return Math.round(canvasWidth * clamped);
+  }
+  return Math.round(canvasWidth * defaultRatio);
+}
+
+/**
+ * Generates an ultra-crisp, full-screen smartphone (1080 x 2340+ px)
+ * official-style BRImo Receipt PNG with zero black bars or cropping on mobile & desktop.
  */
 export async function renderReceiptToBlob(tx: Transaction): Promise<{
   blob: Blob;
@@ -60,9 +82,9 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
   }
 
   const W = 1080;
-  const CARD_X = 48;
-  const CARD_W = W - CARD_X * 2; // 984px
-  const PAD_X = 54;
+  const CARD_X = 44;
+  const CARD_W = W - CARD_X * 2; // 992px
+  const PAD_X = 56;
   const FONT =
     '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
@@ -79,9 +101,15 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
     dividerBefore?: boolean;
     dashedDivider?: boolean;
     highlightValue?: boolean;
+    statusBadge?: boolean;
   }
 
   const rows: DetailRow[] = [
+    {
+      label: 'Status Transaksi',
+      primary: tx.status,
+      statusBadge: true,
+    },
     {
       label: 'Nomor Referensi',
       primary: tx.refNumber,
@@ -134,26 +162,26 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
     }
   );
 
-  // Measure every row using exact top-aligned heights so nothing ever overlaps or clips
-  const LABEL_MAX_W = 290;
+  // Measure rows with roomy mobile-screen vertical rhythm
+  const LABEL_MAX_W = 300;
   const VALUE_MAX_W = CARD_W - PAD_X * 2 - LABEL_MAX_W - 28;
 
   const computedRows = rows.map((row) => {
-    const primaryLineH = row.highlightValue ? 44 : 38;
-    const secondaryLineH = 32;
+    const primaryLineH = row.highlightValue ? 48 : 42;
+    const secondaryLineH = 34;
 
-    mCtx.font = row.highlightValue ? `800 34px ${FONT}` : `700 28px ${FONT}`;
+    mCtx.font = row.highlightValue ? `800 38px ${FONT}` : `700 30px ${FONT}`;
     const primaryLines = wrapText(mCtx, row.primary, VALUE_MAX_W);
 
-    mCtx.font = `500 24px ${FONT}`;
+    mCtx.font = `500 25px ${FONT}`;
     const secondaryLines = row.secondary ? wrapText(mCtx, row.secondary, VALUE_MAX_W) : [];
 
-    const topPad = row.dividerBefore ? 44 : 18;
-    const bottomPad = row.highlightValue ? 24 : 18;
+    const topPad = row.dividerBefore ? 50 : 24;
+    const bottomPad = row.highlightValue ? 28 : 22;
     const contentH =
       primaryLines.length * primaryLineH +
-      (secondaryLines.length > 0 ? secondaryLines.length * secondaryLineH + 6 : 0);
-    const height = topPad + Math.max(38, contentH) + bottomPad;
+      (secondaryLines.length > 0 ? secondaryLines.length * secondaryLineH + 8 : 0);
+    const height = topPad + Math.max(44, contentH) + bottomPad;
 
     return {
       ...row,
@@ -167,28 +195,33 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
   });
 
   // Wrap card footer notice cleanly
-  mCtx.font = `500 22px ${FONT}`;
+  mCtx.font = `500 23px ${FONT}`;
   const noticeLines = wrapText(
     mCtx,
     'Resi ini merupakan bukti transaksi sah yang diterbitkan secara elektronik oleh BRImo.',
     CARD_W - PAD_X * 2
   );
 
-  // Exact full-screen portrait geometry (mirrors website ReceiptModal 1:1)
-  const HEADER_H = 590;
-  const CARD_START_Y = 474;
-  const TOTAL_SECTION_H = 304;
-  const TOKEN_BOX_H = tx.tokenCode ? 208 : 0;
-  const DETAILS_TOP_PAD = 36;
-  const DETAILS_BOTTOM_PAD = 36;
+  // Full-screen modern smartphone portrait geometry (1080 x 2340+)
+  const HEADER_H = 690;
+  const CARD_START_Y = 548;
+  const TOTAL_SECTION_H = 340;
+  const TOKEN_BOX_H = tx.tokenCode ? 220 : 0;
+  const DETAILS_TOP_PAD = 44;
+  const DETAILS_BOTTOM_PAD = 44;
   const DETAILS_ROWS_H = computedRows.reduce((acc, r) => acc + r.height, 0);
   const DETAILS_H = DETAILS_TOP_PAD + DETAILS_ROWS_H + DETAILS_BOTTOM_PAD;
-  const CARD_FOOTER_H = 64 + noticeLines.length * 32;
-  const CARD_H = TOTAL_SECTION_H + TOKEN_BOX_H + DETAILS_H + CARD_FOOTER_H;
+  const CARD_FOOTER_H = 74 + noticeLines.length * 34;
+  const naturalCardH = TOTAL_SECTION_H + TOKEN_BOX_H + DETAILS_H + CARD_FOOTER_H;
 
-  // Full-screen smartphone proportion (at least 1080x1920 9:16, expands naturally if taller)
-  const BOTTOM_SAFE_AREA = 160;
-  const H = Math.max(1920, CARD_START_Y + CARD_H + BOTTOM_SAFE_AREA);
+  const BOTTOM_SAFE_AREA = 210;
+  const minFullScreenH = getFullScreenTargetHeight(W);
+  const H = Math.max(minFullScreenH, CARD_START_Y + naturalCardH + BOTTOM_SAFE_AREA);
+
+  // Stretch card slightly if extra vertical space exists so the receipt fills the full phone screen gracefully
+  const maxBalancedCardH = H - CARD_START_Y - BOTTOM_SAFE_AREA;
+  const extraSpace = Math.max(0, maxBalancedCardH - naturalCardH);
+  const CARD_H = naturalCardH + Math.min(extraSpace, 180);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -200,11 +233,11 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
 
   const cx = W / 2;
 
-  // 1. Full canvas background (#F4F6FA)
+  // 1. Full-screen canvas background (#F4F6FA)
   ctx.fillStyle = '#F4F6FA';
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Signature BRI Blue Gradient Header (with generous top & bottom breathing room)
+  // 2. Signature BRI Blue Gradient Header
   const headerGrad = ctx.createLinearGradient(0, 0, W, HEADER_H);
   headerGrad.addColorStop(0, '#003B73');
   headerGrad.addColorStop(0.48, '#00529C');
@@ -212,84 +245,84 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
   ctx.fillStyle = headerGrad;
   ctx.fillRect(0, 0, W, HEADER_H);
 
-  // Decorative concentric rings inside header
+  // Decorative subtle circles inside header
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, W, HEADER_H);
   ctx.clip();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
   ctx.beginPath();
-  ctx.arc(W - 30, 50, 210, 0, Math.PI * 2);
+  ctx.arc(W - 20, 60, 230, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
   ctx.beginPath();
-  ctx.arc(55, HEADER_H - 10, 175, 0, Math.PI * 2);
+  ctx.arc(40, HEADER_H - 10, 195, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // 3. Top Header Bar — BRImo Logo & Badge (generous top margin y=76)
-  const logoY = 76;
-  drawRoundedRect(ctx, 56, logoY, 60, 60, 15);
+  // 3. Top Header Bar — BRImo Logo & Badge (comfortable full-screen top safe padding)
+  const logoY = 92;
+  drawRoundedRect(ctx, 56, logoY, 64, 64, 16);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.fill();
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 3.5;
   ctx.strokeStyle = '#FFFFFF';
   ctx.stroke();
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 21px ${FONT}`;
+  ctx.font = `800 22px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('BRI', 86, logoY + 31);
+  ctx.fillText('BRI', 88, logoY + 33);
 
   ctx.fillStyle = '#F37021';
   ctx.beginPath();
-  ctx.arc(103, logoY + 13, 5.5, 0, Math.PI * 2);
+  ctx.arc(106, logoY + 14, 6, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 40px ${FONT}`;
-  ctx.fillText('BRImo', 132, logoY + 31);
+  ctx.font = `800 44px ${FONT}`;
+  ctx.fillText('BRImo', 138, logoY + 33);
   const wordW = ctx.measureText('BRImo').width;
   ctx.fillStyle = '#F37021';
   ctx.beginPath();
-  ctx.arc(132 + wordW + 10, logoY + 37, 5.5, 0, Math.PI * 2);
+  ctx.arc(138 + wordW + 10, logoY + 40, 6, 0, Math.PI * 2);
   ctx.fill();
 
   // Right pill: BUKTI TRANSAKSI
   const pillLabel = 'BUKTI TRANSAKSI';
-  ctx.font = `700 21px ${FONT}`;
-  const topPillW = ctx.measureText(pillLabel).width + 40;
-  drawRoundedRect(ctx, W - 56 - topPillW, logoY + 10, topPillW, 42, 21);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+  ctx.font = `700 22px ${FONT}`;
+  const topPillW = ctx.measureText(pillLabel).width + 44;
+  drawRoundedRect(ctx, W - 56 - topPillW, logoY + 10, topPillW, 46, 23);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(pillLabel, W - 56 - topPillW / 2, logoY + 31);
+  ctx.fillText(pillLabel, W - 56 - topPillW / 2, logoY + 33);
 
   // 4. Center Green Success Checkmark Badge
-  const checkY = 238;
+  const checkY = 282;
   ctx.fillStyle = 'rgba(52, 211, 153, 0.22)';
   ctx.beginPath();
-  ctx.arc(cx, checkY, 68, 0, Math.PI * 2);
+  ctx.arc(cx, checkY, 76, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = '#10B981';
   ctx.beginPath();
-  ctx.arc(cx, checkY, 52, 0, Math.PI * 2);
+  ctx.arc(cx, checkY, 58, 0, Math.PI * 2);
   ctx.fill();
-  ctx.lineWidth = 7;
+  ctx.lineWidth = 7.5;
   ctx.strokeStyle = '#FFFFFF';
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(cx - 21, checkY + 2);
-  ctx.lineTo(cx - 6, checkY + 18);
-  ctx.lineTo(cx + 24, checkY - 15);
-  ctx.lineWidth = 9;
+  ctx.moveTo(cx - 24, checkY + 2);
+  ctx.lineTo(cx - 7, checkY + 20);
+  ctx.lineTo(cx + 26, checkY - 17);
+  ctx.lineWidth = 10;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = '#FFFFFF';
@@ -299,31 +332,31 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 46px ${FONT}`;
-  ctx.fillText('Transaksi Berhasil', cx, 326);
+  ctx.font = `800 50px ${FONT}`;
+  ctx.fillText('Transaksi Berhasil', cx, 382);
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-  ctx.font = `500 26px ${FONT}`;
-  ctx.fillText(formatDateTimeIndo(tx.timestamp), cx, 388);
+  ctx.font = `500 28px ${FONT}`;
+  ctx.fillText(formatDateTimeIndo(tx.timestamp), cx, 450);
 
   // 6. Floating White Receipt Card
   ctx.save();
   ctx.shadowColor = 'rgba(0, 56, 117, 0.13)';
-  ctx.shadowBlur = 42;
-  ctx.shadowOffsetY = 14;
-  drawRoundedRect(ctx, CARD_X, CARD_START_Y, CARD_W, CARD_H, 40);
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 16;
+  drawRoundedRect(ctx, CARD_X, CARD_START_Y, CARD_W, CARD_H, 42);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.restore();
 
-  drawRoundedRect(ctx, CARD_X, CARD_START_Y, CARD_W, CARD_H, 40);
+  drawRoundedRect(ctx, CARD_X, CARD_START_Y, CARD_W, CARD_H, 42);
   ctx.lineWidth = 2;
   ctx.strokeStyle = '#E4E7EC';
   ctx.stroke();
 
   // Clip content inside rounded card
   ctx.save();
-  drawRoundedRect(ctx, CARD_X, CARD_START_Y, CARD_W, CARD_H, 40);
+  drawRoundedRect(ctx, CARD_X, CARD_START_Y, CARD_W, CARD_H, 42);
   ctx.clip();
 
   // Subtle Diagonal BRImo Watermark
@@ -331,7 +364,7 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
   ctx.translate(cx, CARD_START_Y + CARD_H / 2 + 20);
   ctx.rotate((-14 * Math.PI) / 180);
   ctx.fillStyle = 'rgba(0, 82, 156, 0.032)';
-  ctx.font = `900 190px ${FONT}`;
+  ctx.font = `900 200px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('BRImo', 0, 0);
@@ -341,33 +374,33 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#667085';
-  ctx.font = `700 25px ${FONT}`;
-  ctx.fillText(tx.title.toUpperCase(), cx, CARD_START_Y + 54, CARD_W - 80);
+  ctx.font = `700 26px ${FONT}`;
+  ctx.fillText(tx.title.toUpperCase(), cx, CARD_START_Y + 60, CARD_W - 80);
 
   ctx.fillStyle = '#00529C';
-  ctx.font = `800 66px ${FONT}`;
-  ctx.fillText(formatRupiahSpace(tx.total), cx, CARD_START_Y + 104, CARD_W - 80);
+  ctx.font = `800 74px ${FONT}`;
+  ctx.fillText(formatRupiahSpace(tx.total), cx, CARD_START_Y + 112, CARD_W - 80);
 
   // BRIpoin Pill
   const poin = Math.max(10, Math.floor(tx.amount / 10000));
   const poinText = `+${poin} BRIpoin didapatkan`;
-  ctx.font = `700 24px ${FONT}`;
-  const poinPillW = ctx.measureText(poinText).width + 58;
-  const poinPillY = CARD_START_Y + 202;
-  drawRoundedRect(ctx, cx - poinPillW / 2, poinPillY, poinPillW, 50, 25);
+  ctx.font = `700 25px ${FONT}`;
+  const poinPillW = ctx.measureText(poinText).width + 62;
+  const poinPillY = CARD_START_Y + 224;
+  drawRoundedRect(ctx, cx - poinPillW / 2, poinPillY, poinPillW, 54, 27);
   ctx.fillStyle = '#ECFDF5';
   ctx.fill();
   ctx.fillStyle = '#047857';
   ctx.textBaseline = 'middle';
-  ctx.fillText(poinText, cx, poinPillY + 26);
+  ctx.fillText(poinText, cx, poinPillY + 28);
 
   // Perforated Ticket Divider + Circular Notches
   const dividerY = CARD_START_Y + TOTAL_SECTION_H;
   ctx.save();
-  ctx.setLineDash([12, 10]);
+  ctx.setLineDash([13, 11]);
   ctx.beginPath();
-  ctx.moveTo(CARD_X + 28, dividerY);
-  ctx.lineTo(CARD_X + CARD_W - 28, dividerY);
+  ctx.moveTo(CARD_X + 30, dividerY);
+  ctx.lineTo(CARD_X + CARD_W - 30, dividerY);
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = '#D0D5DD';
   ctx.stroke();
@@ -375,10 +408,10 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
 
   ctx.fillStyle = '#F4F6FA';
   ctx.beginPath();
-  ctx.arc(CARD_X, dividerY, 22, 0, Math.PI * 2);
+  ctx.arc(CARD_X, dividerY, 24, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(CARD_X + CARD_W, dividerY, 22, 0, Math.PI * 2);
+  ctx.arc(CARD_X + CARD_W, dividerY, 24, 0, Math.PI * 2);
   ctx.fill();
 
   let cursorY = dividerY;
@@ -387,9 +420,9 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
   if (tx.tokenCode) {
     const boxX = CARD_X + PAD_X;
     const boxW = CARD_W - PAD_X * 2;
-    const boxY = cursorY + 34;
-    const boxH = 154;
-    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 24);
+    const boxY = cursorY + 38;
+    const boxH = 162;
+    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 26);
     ctx.fillStyle = '#FFF7ED';
     ctx.fill();
     ctx.lineWidth = 2.5;
@@ -399,26 +432,29 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#C2410C';
-    ctx.font = `800 22px ${FONT}`;
-    ctx.fillText('NOMOR TOKEN / STROOM PLN', cx, boxY + 28);
+    ctx.font = `800 23px ${FONT}`;
+    ctx.fillText('NOMOR TOKEN / STROOM PLN', cx, boxY + 30);
 
     ctx.fillStyle = '#101828';
-    ctx.font = `800 38px ${FONT}`;
-    ctx.fillText(tx.tokenCode, cx, boxY + 74, boxW - 40);
+    ctx.font = `800 40px ${FONT}`;
+    ctx.fillText(tx.tokenCode, cx, boxY + 78, boxW - 40);
 
     cursorY += TOKEN_BOX_H;
   }
 
-  // 9. Detail Rows (exact top-baseline layout)
-  cursorY += DETAILS_TOP_PAD;
+  // 9. Detail Rows (evenly distributed with crisp top-baseline math)
+  const extraPerRow =
+    CARD_H > naturalCardH ? (CARD_H - naturalCardH) / Math.max(1, computedRows.length + 1) : 0;
+
+  cursorY += DETAILS_TOP_PAD + extraPerRow * 0.5;
   const leftX = CARD_X + PAD_X;
   const rightX = CARD_X + CARD_W - PAD_X;
 
   computedRows.forEach((row) => {
     if (row.dividerBefore) {
-      const lineY = cursorY + 14;
+      const lineY = cursorY + 16;
       ctx.save();
-      if (row.dashedDivider) ctx.setLineDash([10, 8]);
+      if (row.dashedDivider) ctx.setLineDash([11, 9]);
       ctx.beginPath();
       ctx.moveTo(leftX, lineY);
       ctx.lineTo(rightX, lineY);
@@ -434,29 +470,44 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = row.highlightValue ? '#101828' : '#667085';
-    ctx.font = row.highlightValue ? `800 30px ${FONT}` : `500 26px ${FONT}`;
-    ctx.fillText(row.label, leftX, rowTopY + (row.highlightValue ? 2 : 3), LABEL_MAX_W);
+    ctx.font = row.highlightValue ? `800 32px ${FONT}` : `500 28px ${FONT}`;
+    ctx.fillText(row.label, leftX, rowTopY + (row.highlightValue ? 3 : 2), LABEL_MAX_W);
 
-    // Value(s) (right)
-    ctx.textAlign = 'right';
-    ctx.fillStyle = row.highlightValue ? '#00529C' : '#101828';
-    ctx.font = row.highlightValue ? `800 34px ${FONT}` : `700 28px ${FONT}`;
+    if (row.statusBadge) {
+      // Green verified pill for Status Transaksi
+      ctx.font = `800 24px ${FONT}`;
+      const badgeW = ctx.measureText(row.primary).width + 44;
+      const badgeH = 44;
+      drawRoundedRect(ctx, rightX - badgeW, rowTopY - 4, badgeW, badgeH, 22);
+      ctx.fillStyle = '#ECFDF5';
+      ctx.fill();
+      ctx.fillStyle = '#047857';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(row.primary, rightX - badgeW / 2, rowTopY - 4 + badgeH / 2 + 1);
+      ctx.textBaseline = 'top';
+    } else {
+      // Value(s) (right)
+      ctx.textAlign = 'right';
+      ctx.fillStyle = row.highlightValue ? '#00529C' : '#101828';
+      ctx.font = row.highlightValue ? `800 38px ${FONT}` : `700 30px ${FONT}`;
 
-    let valY = rowTopY;
-    row.primaryLines.forEach((line, idx) => {
-      ctx.fillText(line, rightX, valY + idx * row.primaryLineH, VALUE_MAX_W);
-    });
-
-    if (row.secondaryLines.length > 0) {
-      valY += row.primaryLines.length * row.primaryLineH + 6;
-      ctx.fillStyle = '#667085';
-      ctx.font = `500 24px ${FONT}`;
-      row.secondaryLines.forEach((line, idx) => {
-        ctx.fillText(line, rightX, valY + idx * row.secondaryLineH, VALUE_MAX_W);
+      let valY = rowTopY;
+      row.primaryLines.forEach((line, idx) => {
+        ctx.fillText(line, rightX, valY + idx * row.primaryLineH, VALUE_MAX_W);
       });
+
+      if (row.secondaryLines.length > 0) {
+        valY += row.primaryLines.length * row.primaryLineH + 6;
+        ctx.fillStyle = '#667085';
+        ctx.font = `500 25px ${FONT}`;
+        row.secondaryLines.forEach((line, idx) => {
+          ctx.fillText(line, rightX, valY + idx * row.secondaryLineH, VALUE_MAX_W);
+        });
+      }
     }
 
-    cursorY += row.height;
+    cursorY += row.height + extraPerRow;
   });
 
   // 10. Official Card Footer Strip
@@ -473,27 +524,27 @@ export async function renderReceiptToBlob(tx: Transaction): Promise<{
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#667085';
-  ctx.font = `500 22px ${FONT}`;
+  ctx.font = `500 23px ${FONT}`;
   noticeLines.forEach((line, idx) => {
-    ctx.fillText(line, cx, footerY + 30 + idx * 32);
+    ctx.fillText(line, cx, footerY + 36 + idx * 34);
   });
 
   ctx.restore(); // end rounded card clip
 
-  // 11. Bottom Full-Screen Regulatory Footer (cleanly anchored near bottom of full-screen canvas)
-  const bottomFooterY = H - 102;
+  // 11. Full-Screen Bottom Brand & Regulatory Footer
+  const bottomFooterY = H - 134;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.fillStyle = '#475467';
-  ctx.font = `700 22px ${FONT}`;
+  ctx.fillStyle = '#344054';
+  ctx.font = `700 24px ${FONT}`;
   ctx.fillText('PT Bank Rakyat Indonesia (Persero) Tbk • Contact BRI 1500017', cx, bottomFooterY);
 
-  ctx.fillStyle = '#98A2B3';
-  ctx.font = `500 20px ${FONT}`;
+  ctx.fillStyle = '#667085';
+  ctx.font = `500 21px ${FONT}`;
   ctx.fillText(
     'Berizin dan diawasi oleh OJK & Bank Indonesia serta merupakan peserta penjaminan LPS.',
     cx,
-    bottomFooterY + 34
+    bottomFooterY + 38
   );
 
   const filename = `BRImo-Bukti-Transaksi-${tx.refNumber}.png`;
