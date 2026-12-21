@@ -1,0 +1,156 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bri-blue-deep: #003b73;
+    --bri-blue: #00529c;
+    --bri-blue-mid: #0066b3;
+    --bri-blue-bright: #1078ca;
+    --bri-blue-light: #e8f3fc;
+    --bri-orange: #f37021;
+    --bri-orange-soft: #fff2ea;
+    --bri-bg: #f4f6fa;
+    --bri-surface: #ffffff;
+    --bri-text: #101828;
+    --bri-muted: #667085;
+  }
+
+  * {
+    -webkit-tap-highlight-color: transparent;
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Signature BRImo Gradients */
+.bri-header-gradient {
+  background: linear-gradient(155deg, #003e7e 0%, #00529c 45%, #1078ca 100%);
+}
+
+.bri-card-gradient {
+  background: linear-gradient(135deg, #004b8d 0%, #0066b8 55%, #1280d8 100%);
+}
+
+.bri-qris-fab {
+  background: linear-gradient(145deg, #00529c 0%, #1078ca 100%);
+  box-shadow: 0 8px 20px -4px rgba(0, 82, 156, 0.55), 0 0 0 4px #ffffff;
+}
+
+.bri-card-britama {
+  background: linear-gradient(135deg, #003a70 0%, #00529c 48%, #0e76c7 100%);
+}
+
+.bri-card-simpedes {
+  background: linear-gradient(135deg, #065f46 0%, #0d9488 55%, #14b8a6 100%);
+}
+
+.bri-card-rencana {
+  background: linear-gradient(135deg, #9a3412 0%, #ea580c 55%, #f59e0b 100%);
+}
+
+.bri-card-brizzi {
+  background: linear-gradient(135deg, #003e7e 0%, #00529c 55%, #f37021 130%);
+}
+
+.bri-shadow-card {
+  box-shadow: 0 6px 20px rgba(0, 56, 117, 0.08), 0 1px 3px rgba(16, 24, 40, 0.04);
+}
+
+.bri-shadow-soft {
+  box-shadow: 0 2px 10px rgba(16, 24, 40, 0.05);
+}
+
+.bri-shadow-nav {
+  box-shadow: 0 -4px 20px rgba(16, 24, 40, 0.07);
+}
+
+/* Shimmer effect */
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.animate-shimmer {
+  animation: shimmer 2.4s infinite linear;
+}
+
+/* QRIS Scanner Laser */
+@keyframes scanLaser {
+  0%,
+  100% {
+    transform: translateY(0px);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(206px);
+    opacity: 1;
+  }
+}
+
+.animate-scan-laser {
+  animation: scanLaser 2.2s ease-in-out infinite;
+}
+
+/* NFC / Biometric Pulse Ring */
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-ring {
+  animation: pulseRing 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+/* Holographic Card Shine */
+.card-shine {
+  background: radial-gradient(
+    circle at 80% 20%,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.04) 45%,
+    transparent 70%
+  );
+}
+
+/* Receipt zig-zag bottom edge */
+.receipt-edge {
+  background-image: radial-gradient(circle at 8px 0, transparent 6px, #ffffff 6.5px);
+  background-size: 16px 8px;
+  background-repeat: repeat-x;
+}
