@@ -420,7 +420,7 @@ export const ReceiptModal: React.FC = () => {
                     <img
                       src={previewDataUrl}
                       alt="Pratinjau Struk BRImo"
-                      className="w-14 h-20 object-cover rounded-xl border border-[#D0D5DD] shadow-sm shrink-0"
+                      className="w-14 h-24 object-contain bg-[#F4F6FA] rounded-xl border border-[#D0D5DD] shadow-sm shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="text-[12px] font-bold text-[#101828] truncate">
