@@ -1,13 +1,46 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, Download, Share2, Sparkles, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  Image as ImageIcon,
+  Loader2,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useBrimo } from '../context/BrimoContext';
 import { BrimoLogo, StatusBar } from './BrimoBrand';
 import { formatDateTimeIndo, formatRupiahSpace } from '../utils/format';
+import { renderReceiptToBlob, triggerBlobDownload } from '../utils/receiptImage';
 
 export const ReceiptModal: React.FC = () => {
   const { activeReceipt, setActiveReceipt, goBack, showToast } = useBrimo();
   const [showShareSheet, setShowShareSheet] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadedOnce, setDownloadedOnce] = useState(false);
+  const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDownloadedOnce(false);
+    setShowShareSheet(false);
+    setPreviewDataUrl(null);
+  }, [activeReceipt?.id]);
+
+  // Pre-render PNG preview smoothly when Share Sheet opens
+  useEffect(() => {
+    if (!showShareSheet || !activeReceipt) return;
+    let cancelled = false;
+    renderReceiptToBlob(activeReceipt)
+      .then((res) => {
+        if (!cancelled) setPreviewDataUrl(res.dataUrl);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showShareSheet, activeReceipt]);
 
   if (!activeReceipt) return null;
 
@@ -31,6 +64,58 @@ export const ReceiptModal: React.FC = () => {
       .filter(Boolean)
       .join('\n');
 
+  const handleDownloadImage = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const { blob, dataUrl, filename } = await renderReceiptToBlob(activeReceipt);
+      triggerBlobDownload(blob, dataUrl, filename);
+      setPreviewDataUrl(dataUrl);
+      setDownloadedOnce(true);
+      showToast(`Bukti transaksi berhasil diunduh (${filename})`, 'success');
+    } catch {
+      showToast('Gagal membuat gambar bukti transaksi', 'error');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleShareImage = async () => {
+    setDownloading(true);
+    try {
+      const { blob, dataUrl, filename } = await renderReceiptToBlob(activeReceipt);
+      const file = new File([blob], filename, { type: 'image/png' });
+
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.share &&
+        navigator.canShare &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({
+          title: 'Bukti Transaksi BRImo',
+          text: buildShareSummary(),
+          files: [file],
+        });
+        setShowShareSheet(false);
+      } else {
+        // Desktop browsers without file-share support: download the real PNG + copy text
+        triggerBlobDownload(blob, dataUrl, filename);
+        navigator.clipboard?.writeText(buildShareSummary()).catch(() => {});
+        setDownloadedOnce(true);
+        setShowShareSheet(false);
+        showToast('Gambar PNG diunduh & detail struk disalin untuk dibagikan', 'success');
+      }
+    } catch (err) {
+      const e = err as DOMException;
+      if (e?.name !== 'AbortError') {
+        showToast('Gagal membagikan gambar resi', 'error');
+      }
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const handleClose = () => {
     setActiveReceipt(null);
     goBack();
@@ -53,13 +138,30 @@ export const ReceiptModal: React.FC = () => {
           <StatusBar tone="light" />
           <div className="flex items-center justify-between px-4 pt-2 pb-1 relative z-10">
             <BrimoLogo variant="white" size="sm" />
-            <button
-              type="button"
-              onClick={handleClose}
-              className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={downloading}
+                onClick={handleDownloadImage}
+                aria-label="Unduh gambar bukti transaksi"
+                title="Unduh Gambar PNG"
+                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25 active:scale-90 transition"
+              >
+                {downloading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Tutup bukti transaksi"
+                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center hover:bg-white/25 active:scale-90 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Animated Green Checkmark Circle */}
@@ -245,19 +347,41 @@ export const ReceiptModal: React.FC = () => {
           </motion.div>
         </div>
 
-        {/* Fixed Bottom Action Bar */}
-        <div className="px-4 py-3.5 bg-white border-t border-[#EAECF0] flex items-center gap-3 shrink-0">
+        {/* Fixed Bottom Action Bar — Direct 1-Tap Unduh Gambar + Bagikan + OK */}
+        <div className="px-4 py-3.5 bg-white border-t border-[#EAECF0] flex items-center gap-2.5 shrink-0">
           <motion.button
-            whileTap={{ scale: 0.96 }}
+            whileTap={{ scale: 0.95 }}
+            type="button"
+            disabled={downloading}
+            onClick={handleDownloadImage}
+            className={`flex-1 h-11.5 rounded-xl border-2 font-bold text-[13px] flex items-center justify-center gap-1.5 transition ${
+              downloadedOnce
+                ? 'border-[#10B981] bg-[#ECFDF5] text-[#047857]'
+                : 'border-[#00529C] text-[#00529C] hover:bg-[#E8F3FC]'
+            }`}
+          >
+            {downloading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : downloadedOnce ? (
+              <Check className="w-4 h-4" strokeWidth={2.8} />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            <span>{downloadedOnce ? 'Tersimpan' : 'Unduh PNG'}</span>
+          </motion.button>
+
+          <motion.button
+            whileTap={{ scale: 0.95 }}
             type="button"
             onClick={() => setShowShareSheet(true)}
-            className="flex-1 h-11.5 rounded-xl border-2 border-[#00529C] text-[#00529C] font-bold text-[14px] flex items-center justify-center gap-2 hover:bg-[#E8F3FC] transition"
+            aria-label="Bagikan bukti transaksi"
+            className="w-12 h-11.5 rounded-xl border-2 border-[#E4E7EC] text-[#344054] hover:border-[#00529C] hover:text-[#00529C] flex items-center justify-center transition shrink-0"
           >
-            <Share2 className="w-4 h-4" />
-            Bagikan
+            <Share2 className="w-4.5 h-4.5" />
           </motion.button>
+
           <motion.button
-            whileTap={{ scale: 0.96 }}
+            whileTap={{ scale: 0.95 }}
             type="button"
             onClick={handleClose}
             className="flex-1 h-11.5 rounded-xl bri-card-gradient text-white font-bold text-[14px] shadow-md shadow-[#00529C]/25 flex items-center justify-center gap-1.5"
@@ -267,14 +391,14 @@ export const ReceiptModal: React.FC = () => {
           </motion.button>
         </div>
 
-        {/* Share Bottom Sheet */}
+        {/* Share & Preview Bottom Sheet */}
         <AnimatePresence>
           {showShareSheet && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 z-40 bg-black/50 flex items-end"
+              className="absolute inset-0 z-40 bg-black/55 flex items-end"
               onClick={() => setShowShareSheet(false)}
             >
               <motion.div
@@ -283,11 +407,71 @@ export const ReceiptModal: React.FC = () => {
                 exit={{ y: '100%' }}
                 transition={{ type: 'spring', damping: 28, stiffness: 320 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full bg-white rounded-t-[26px] p-5 pb-7"
+                className="w-full bg-white rounded-t-[26px] p-5 pb-7 max-h-[85%] overflow-y-auto no-scrollbar"
               >
                 <div className="w-10 h-1 bg-[#D0D5DD] rounded-full mx-auto mb-4" />
-                <h3 className="text-[15px] font-bold text-[#101828] mb-3">Bagikan Bukti Transaksi</h3>
+                <h3 className="text-[15px] font-extrabold text-[#101828] mb-3">
+                  Simpan & Bagikan Bukti Transaksi
+                </h3>
+
+                {/* Live Rendered PNG Thumbnail Preview */}
+                {previewDataUrl && (
+                  <div className="mb-4 p-2.5 rounded-2xl bg-[#F4F6FA] border border-[#EAECF0] flex items-center gap-3">
+                    <img
+                      src={previewDataUrl}
+                      alt="Pratinjau Struk BRImo"
+                      className="w-14 h-20 object-cover rounded-xl border border-[#D0D5DD] shadow-sm shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12px] font-bold text-[#101828] truncate">
+                        BRImo-Bukti-Transaksi-{activeReceipt.refNumber}.png
+                      </p>
+                      <p className="text-[11px] text-[#667085] mt-0.5">
+                        Gambar HD siap diunduh atau dibagikan ke WhatsApp.
+                      </p>
+                      <a
+                        href={previewDataUrl}
+                        download={`BRImo-Bukti-Transaksi-${activeReceipt.refNumber}.png`}
+                        onClick={() => {
+                          setDownloadedOnce(true);
+                          showToast('Gambar bukti transaksi berhasil diunduh', 'success');
+                        }}
+                        className="inline-flex items-center gap-1 mt-1.5 text-[11.5px] font-extrabold text-[#00529C] hover:underline"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" /> Buka / Simpan Gambar PNG
+                      </a>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={downloading}
+                    onClick={async () => {
+                      await handleDownloadImage();
+                      setShowShareSheet(false);
+                    }}
+                    className="p-3 rounded-2xl bg-[#F8FAFC] border border-[#EAECF0] flex flex-col items-center gap-2 active:scale-95 transition"
+                  >
+                    <div className="w-10 h-10 rounded-full bg-[#ECFDF5] text-[#059669] flex items-center justify-center">
+                      <Download className="w-4.5 h-4.5" />
+                    </div>
+                    <span className="text-[11px] font-bold text-[#344054]">Unduh PNG</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={downloading}
+                    onClick={handleShareImage}
+                    className="p-3 rounded-2xl bg-[#F8FAFC] border border-[#EAECF0] flex flex-col items-center gap-2 active:scale-95 transition"
+                  >
+                    <div className="w-10 h-10 rounded-full bg-[#DCFCE7] text-[#16A34A] flex items-center justify-center">
+                      <Share2 className="w-4.5 h-4.5" />
+                    </div>
+                    <span className="text-[11px] font-bold text-[#344054]">Bagikan File</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -299,37 +483,7 @@ export const ReceiptModal: React.FC = () => {
                     <div className="w-10 h-10 rounded-full bg-[#E8F3FC] text-[#00529C] flex items-center justify-center">
                       <Copy className="w-4.5 h-4.5" />
                     </div>
-                    <span className="text-[11px] font-semibold text-[#344054]">Salin Teks</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      showToast('Bukti transaksi disimpan ke galeri', 'success');
-                      setShowShareSheet(false);
-                    }}
-                    className="p-3 rounded-2xl bg-[#F8FAFC] border border-[#EAECF0] flex flex-col items-center gap-2 active:scale-95 transition"
-                  >
-                    <div className="w-10 h-10 rounded-full bg-[#ECFDF5] text-[#059669] flex items-center justify-center">
-                      <Download className="w-4.5 h-4.5" />
-                    </div>
-                    <span className="text-[11px] font-semibold text-[#344054]">Simpan Resi</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (navigator.share) {
-                        navigator.share({ title: 'Bukti Transaksi BRImo', text: buildShareSummary() }).catch(() => {});
-                      } else {
-                        copyText(buildShareSummary(), 'Struk untuk WhatsApp');
-                      }
-                      setShowShareSheet(false);
-                    }}
-                    className="p-3 rounded-2xl bg-[#F8FAFC] border border-[#EAECF0] flex flex-col items-center gap-2 active:scale-95 transition"
-                  >
-                    <div className="w-10 h-10 rounded-full bg-[#DCFCE7] text-[#16A34A] flex items-center justify-center">
-                      <Share2 className="w-4.5 h-4.5" />
-                    </div>
-                    <span className="text-[11px] font-semibold text-[#344054]">WhatsApp</span>
+                    <span className="text-[11px] font-bold text-[#344054]">Salin Teks</span>
                   </button>
                 </div>
               </motion.div>
